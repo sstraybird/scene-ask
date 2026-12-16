@@ -8,16 +8,21 @@
     "node": ">=22"
   },
   "scripts": {
+    "libmpv": "node scripts/fetch-libmpv.mjs",
+    "predev": "node scripts/fetch-libmpv.mjs",
+    "prebuild": "node scripts/fetch-libmpv.mjs",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron .",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "presmoke": "node scripts/fetch-libmpv.mjs",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
     "@fontsource/noto-sans-sc": "^5.2.8",
     "@fontsource/noto-serif-sc": "^5.2.8",
+    "koffi": "^3.5.0",
     "sql.js": "^1.13.0"
   },
   "devDependencies": {
@@ -25,6 +30,7 @@
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.2",
+    "7zip-bin": "^5.2.0",
     "electron": "^45.7.0",
     "electron-vite": "^6.0.0",
     "playwright": "^1.57.0",

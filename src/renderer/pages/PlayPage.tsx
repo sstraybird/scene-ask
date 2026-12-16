@@ -3,15 +3,19 @@ import { findCueForCard } from '../../shared/subtitles'
 import type { OpenedCard, ReviewCard, StoredMessage, SubtitleCue } from '../../shared/types'
 import { QaPanel } from '../components/QaPanel'
 import { SubtitleList } from '../components/SubtitleList'
+import { VideoStage } from '../components/VideoStage'
 import { errorText, progressLabel } from '../errors'
 
 export function PlayPage(props: { launch: OpenedCard | null }) {
-  const videoRef = useRef<HTMLVideoElement>(null)
   const pendingSeek = useRef<number | null>(null)
+  const cuesRef = useRef<SubtitleCue[]>([])
   const [videoId, setVideoId] = useState<number | null>(null)
   const [videoPath, setVideoPath] = useState('')
+  const [playToken, setPlayToken] = useState(0)
   const [title, setTitle] = useState('')
-  const [mediaUrl, setMediaUrl] = useState('')
+  const [paused, setPaused] = useState(true)
+  const [position, setPosition] = useState(0)
+  const [duration, setDuration] = useState(0)
   const [cues, setCues] = useState<SubtitleCue[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [activeIds, setActiveIds] = useState<number[]>([])
@@ -25,13 +29,40 @@ export function PlayPage(props: { launch: OpenedCard | null }) {
 
   useEffect(() => window.sceneAsk.onAskProgress((progress) => setStatus(progressLabel(progress))), [])
 
+  useEffect(
+    () =>
+      window.sceneAsk.onPlayerStatus((next) => {
+        setPaused(next.paused)
+        setPosition(next.position)
+        setDuration(next.duration)
+        if (next.error) setError(next.error)
+        const timeMs = next.position * 1000
+        const active = cuesRef.current.filter((cue) => timeMs >= cue.startMs && timeMs < cue.endMs).map((cue) => cue.id)
+        setActiveIds((current) => (current.join(',') === active.join(',') ? current : active))
+      }),
+    []
+  )
+
+  useEffect(() => {
+    if (!videoPath) return
+    const seek = pendingSeek.current
+    pendingSeek.current = null
+    let cancelled = false
+    void window.sceneAsk.openPlayer(videoPath, seek).catch((caught: unknown) => {
+      if (!cancelled) setError(errorText(caught))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [videoPath, playToken])
+
   useEffect(() => {
     const launch = props.launch
-    if (!launch || launch.missingFile || !launch.mediaUrl) return
+    if (!launch || launch.missingFile || !launch.videoPath) return
     setVideoId(launch.videoId)
     setVideoPath(launch.videoPath)
+    setPlayToken((token) => token + 1)
     setTitle(launch.videoTitle)
-    setMediaUrl(launch.mediaUrl)
     setCues(launch.cues ?? [])
     setMessages(launch.messages)
     setBanner(launch.card)
@@ -42,6 +73,7 @@ export function PlayPage(props: { launch: OpenedCard | null }) {
     pendingSeek.current = (match?.startMs ?? launch.card.startMs) / 1000
   }, [props.launch])
 
+  cuesRef.current = cues
   const selected = cues.find((cue) => cue.id === selectedId) ?? null
   const lastMessage = messages[messages.length - 1]
   const canSave = Boolean(videoId && lastMessage?.role === 'model' && lastMessage.id !== savedMessageId)
@@ -54,8 +86,8 @@ export function PlayPage(props: { launch: OpenedCard | null }) {
       const opened = await window.sceneAsk.openVideo(picked.path)
       setVideoId(opened.videoId)
       setVideoPath(opened.path)
+      setPlayToken((token) => token + 1)
       setTitle(opened.title)
-      setMediaUrl(opened.mediaUrl)
       setMessages(opened.messages)
       setCues([])
       setSelectedId(null)
@@ -83,16 +115,7 @@ export function PlayPage(props: { launch: OpenedCard | null }) {
 
   function selectCue(cue: SubtitleCue) {
     setSelectedId(cue.id)
-    const video = videoRef.current
-    if (video) video.currentTime = cue.startMs / 1000
-  }
-
-  function onTimeUpdate() {
-    const video = videoRef.current
-    if (!video) return
-    const timeMs = video.currentTime * 1000
-    const next = cues.filter((cue) => timeMs >= cue.startMs && timeMs < cue.endMs).map((cue) => cue.id)
-    setActiveIds((current) => (current.join(',') === next.join(',') ? current : next))
+    void window.sceneAsk.seekPlayer(cue.startMs / 1000)
   }
 
   async function ask(question: string) {
@@ -147,20 +170,14 @@ export function PlayPage(props: { launch: OpenedCard | null }) {
           <strong className="video-title">{title || '还没有打开视频'}</strong>
         </div>
         <div className="stage">
-          {mediaUrl ? (
-            <video
-              key={mediaUrl}
-              ref={videoRef}
-              src={mediaUrl}
-              controls
-              onTimeUpdate={onTimeUpdate}
-              onLoadedMetadata={() => {
-                const video = videoRef.current
-                if (video && pendingSeek.current !== null) {
-                  video.currentTime = pendingSeek.current
-                  pendingSeek.current = null
-                }
-              }}
+          {videoPath ? (
+            <VideoStage
+              paused={paused}
+              position={position}
+              duration={duration}
+              onToggle={() => void window.sceneAsk.setPaused(!paused)}
+              onSeek={(seconds) => void window.sceneAsk.seekPlayer(seconds)}
+              onVolume={(volume) => void window.sceneAsk.setVolume(volume)}
             />
           ) : (
             <div className="stage-empty">

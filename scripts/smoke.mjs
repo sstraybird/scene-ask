@@ -19,9 +19,9 @@ const dbPath = path.join(artifacts, 'scene-ask.sqlite')
 rmSync(dbPath, { force: true })
 
 const ffmpeg = spawnSync('ffmpeg', [
-  '-y',
-  '-f', 'lavfi', '-i', 'color=c=0x1a140c:s=640x360:d=3',
-  '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
+  '-hide_banner', '-loglevel', 'error', '-y',
+  '-f', 'lavfi', '-i', 'color=c=0x1a140c:s=640x360:d=12',
+  '-f', 'lavfi', '-i', 'sine=frequency=440:duration=12',
   '-shortest',
   '-c:v', 'libx264',
   '-pix_fmt', 'yuv420p',
@@ -37,12 +37,15 @@ writeFileSync(subtitlePath, `1
 2
 00:00:01,500 --> 00:00:03,000
 第二句再见
+
+${laterCues()}
 `)
 
 const app = await electron.launch({
+  timeout: 30000,
   executablePath: electronPath,
   cwd: root,
-  args: [root, '--no-sandbox', '--disable-gpu'],
+  args: [root, '--no-sandbox', '--disable-gpu', `--user-data-dir=${path.join(artifacts, 'user-data')}`],
   env: {
     ...process.env,
     SCENE_ASK_E2E: '1',
@@ -83,31 +86,79 @@ try {
   await shot(page, 'review-card')
 
   await page.getByRole('button', { name: '打开' }).click()
-  await page.locator('video').waitFor()
-  await page.waitForFunction(() => {
-    const video = document.querySelector('video')
-    return Boolean(video && video.readyState >= 1 && video.currentTime >= 1.2)
-  })
+  await page.getByLabel('视频画面').waitFor()
+  await page.locator('.cue.active').filter({ hasText: '第二句再见' }).waitFor({ timeout: 20000 })
+  try {
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('canvas')
+      if (!(canvas instanceof HTMLCanvasElement) || canvas.width < 2 || canvas.height < 2) return false
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return false
+      const x = Math.max(0, Math.floor(canvas.width / 2) - 8)
+      const y = Math.max(0, Math.floor(canvas.height / 2) - 8)
+      const data = ctx.getImageData(x, y, 16, 16).data
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 8 || data[i + 1] > 8 || data[i + 2] > 8) return true
+      }
+      return false
+    }, undefined, { timeout: 8000 })
+  } catch {
+    const sample = await page.getByLabel('视频画面').evaluate((canvas) => {
+      const ctx = canvas.getContext('2d')
+      const x = Math.floor(canvas.width / 2)
+      const y = Math.floor(canvas.height / 2)
+      const pixel = ctx ? Array.from(ctx.getImageData(x, y, 1, 1).data) : []
+      return `${canvas.width}x${canvas.height} ${pixel.join(',')}`
+    })
+    throw new Error(`画面没有画出来 (${sample})`)
+  }
   await page.getByText('已打开').waitFor()
   await page.getByRole('button', { name: /第二句再见/ }).waitFor()
   await shot(page, 'opened-card')
 
   await page.getByRole('button', { name: /第一句你好/ }).click()
-  await page.waitForFunction(() => {
-    const video = document.querySelector('video')
-    return Boolean(video && video.currentTime < 0.4)
-  })
+  await page.locator('.cue.active').filter({ hasText: '第一句你好' }).waitFor()
   await page.getByRole('button', { name: /第二句再见/ }).click()
-  await page.waitForFunction(() => {
-    const video = document.querySelector('video')
-    return Boolean(video && video.currentTime >= 1.2 && video.currentTime < 2.2)
-  })
-  await page.locator('video').evaluate((video) => {
-    video.currentTime = 1.7
-    video.dispatchEvent(new Event('timeupdate'))
-  })
+  await page.locator('.cue.active').filter({ hasText: '第二句再见' }).waitFor()
+  await page.evaluate((seconds) => window.sceneAsk.e2eSeek(seconds), 1.7)
   await page.locator('.cue.active').filter({ hasText: '第二句再见' }).waitFor()
   await shot(page, 'subtitle-follow')
+
+  await page.evaluate((seconds) => window.sceneAsk.e2eSeek(seconds), 8)
+  await page.waitForFunction(() => {
+    const list = document.querySelector('.cues')
+    const active = document.querySelector('.cue.active')
+    if (!(list instanceof HTMLElement) || !(active instanceof HTMLElement)) return false
+    if (list.scrollTop < 40) return false
+    const listRect = list.getBoundingClientRect()
+    const activeRect = active.getBoundingClientRect()
+    return activeRect.top >= listRect.top - 2 && activeRect.bottom <= listRect.bottom + 2
+  })
+  if (await page.getByRole('button', { name: '回到当前句' }).count()) {
+    throw new Error('跟随播放时不应该出现「回到当前句」')
+  }
+
+  await page.locator('.cues').evaluate((list) => {
+    list.scrollTop = 0
+  })
+  await page.getByRole('button', { name: '回到当前句' }).waitFor()
+  await page.evaluate((seconds) => window.sceneAsk.e2eSeek(seconds), 10)
+  await page.waitForTimeout(150)
+  const parked = await page.locator('.cues').evaluate((list) => list.scrollTop)
+  if (parked > 8) throw new Error(`手动滚动后仍在跟随: ${parked}`)
+
+  await page.getByRole('button', { name: '回到当前句' }).click()
+  await page.waitForFunction(() => {
+    const list = document.querySelector('.cues')
+    const active = document.querySelector('.cue.active')
+    if (!(list instanceof HTMLElement) || !(active instanceof HTMLElement)) return false
+    if (document.querySelector('.follow-current')) return false
+    if (list.scrollTop < 20) return false
+    const listRect = list.getBoundingClientRect()
+    const activeRect = active.getBoundingClientRect()
+    return activeRect.top >= listRect.top - 2 && activeRect.bottom <= listRect.bottom + 2
+  })
+  await shot(page, 'subtitle-scroll')
 
   await page.evaluate(() => window.sceneAsk.e2eSeedMissingCard())
   await page.getByRole('button', { name: '复习' }).click()
@@ -122,7 +173,24 @@ try {
   await app.close()
 }
 
+function laterCues() {
+  const lines = []
+  for (let i = 0; i < 18; i += 1) {
+    const start = 3000 + i * 450
+    lines.push(`${i + 3}\n${srtTime(start)} --> ${srtTime(start + 400)}\n后续第${i + 1}句`)
+  }
+  return lines.join('\n\n')
+}
+
+function srtTime(ms) {
+  const pad = (value, width = 2) => String(value).padStart(width, '0')
+  const hours = Math.floor(ms / 3600000)
+  const minutes = Math.floor(ms / 60000) % 60
+  const seconds = Math.floor(ms / 1000) % 60
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)},${pad(ms % 1000, 3)}`
+}
+
 async function shot(page, name) {
   await page.waitForTimeout(400)
-  await page.screenshot({ path: path.join(artifacts, `${name}.png`) })
+  await page.screenshot({ path: path.join(artifacts, `${name}.png`), timeout: 10000 })
 }

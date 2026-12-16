@@ -4,6 +4,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { SceneDatabase } from './db'
 import { registerIpc } from './ipc'
+import { attachPlayer, detachPlayer } from './player/host'
 import { filePathFromMediaUrl } from './media'
 import { isVideoFile, mimeFor } from './mime'
 
@@ -22,7 +23,7 @@ protocol.registerSchemesAsPrivileged([
 
 app.setName('scene-ask')
 
-function createWindow(): void {
+function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -42,6 +43,7 @@ function createWindow(): void {
   const devUrl = process.env.ELECTRON_RENDERER_URL
   if (devUrl) void win.loadURL(devUrl)
   else void win.loadFile(path.join(__dirname, '../renderer/index.html'))
+  return win
 }
 
 app.whenReady().then(async () => {
@@ -49,11 +51,14 @@ app.whenReady().then(async () => {
   const db = await SceneDatabase.open(dbPath)
   protocol.handle('media', (request) => serveVideo(request))
   registerIpc(db)
-  createWindow()
+  attachPlayer(createWindow())
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) attachPlayer(createWindow())
   })
-  app.on('before-quit', () => db.close())
+  app.on('before-quit', (event) => {
+    if (detachPlayer(event)) return
+    db.close()
+  })
 })
 
 app.on('window-all-closed', () => {

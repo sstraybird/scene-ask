@@ -111,7 +111,18 @@ nav { display: flex; gap: 1.1rem; }
   display: grid;
 }
 
-video { width: 100%; height: 100%; background: black; }
+.picture-wrap { position: relative; width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.picture { flex: 1; min-height: 0; background: black; }
+.picture canvas { width: 100%; height: 100%; object-fit: contain; background: black; }
+.transport {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  padding: 0.55rem 0.7rem 0.15rem;
+}
+.transport input[type='range'] { flex: 1; margin: 0; }
+.transport input.volume { flex: 0 0 5.5rem; }
+.transport time { color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .stage-empty {
   align-self: center;
@@ -129,16 +140,31 @@ video { width: 100%; height: 100%; background: black; }
 }
 
 .subtitles, .qa { min-height: 0; display: flex; flex-direction: column; }
-.subtitles { flex: 1.05; border-bottom: 1px solid var(--line); }
+.subtitles { flex: 1.05; border-bottom: 1px solid var(--line); overflow: hidden; }
 .qa { flex: 0.95; }
 .subtitles header, .qa header { padding: 0.75rem 1rem 0.2rem; }
 .subtitles header h2, .qa header h2 { font-size: 1.05rem; }
 
+.cue-scroll { position: relative; flex: 1; min-height: 0; }
 .cues {
   list-style: none;
   margin: 0;
+  height: 100%;
   padding: 0.4rem 0.7rem 0.8rem;
   overflow: auto;
+  overscroll-behavior: contain;
+}
+.follow-current {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  bottom: 0.7rem;
+  transform: translateX(-50%);
+  background: var(--amber);
+  color: var(--ink);
+  border-color: transparent;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .cue {

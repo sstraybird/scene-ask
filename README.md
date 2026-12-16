@@ -16,6 +16,8 @@ npm install
 npm run dev
 ```
 
+`npm run dev` 会先准备 Windows 版 libmpv（`resources/win32/libmpv-2.dll`）。播放在主进程里加载这份库，用软件渲染把画面画到页面上，字幕跟随 `time-pos`。
+
 检查类型、跑测试，以及用构建结果启动：
 
 ```bash
