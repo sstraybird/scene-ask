@@ -1,0 +1,16 @@
+node_modules
+out
+dist
+*.sqlite
+*.sqlite-journal
+*.db
+.env
+.env.*
+.DS_Store
+*.log
+playwright-report
+test-results
+tmp
+.vite
+resources/win32/*.dll
+resources/win32/*.7z
